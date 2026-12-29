@@ -1,0 +1,163 @@
+name: Check overlapping PR packages
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  pull-requests: write
+
+jobs:
+  check-overlap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check overlapping packages across open PRs
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const currentNumber = context.payload.pull_request.number;
+
+            const NON_PACKAGE_DIRS = new Set([
+              '.github',
+              'assets',
+              'groups',
+              'topics',
+            ]);
+
+            const COMMENT_MARKER = '<!-- overlapping-pr-packages -->';
+
+            function extractPackages(files) {
+              const pkgs = new Set();
+              for (const file of files) {
+                const parts = file.filename.split('/');
+                if (parts.length < 3) continue;
+                const [category, pkg] = parts;
+                if (NON_PACKAGE_DIRS.has(category)) continue;
+                if (!/^[a-z0-9-]+$/.test(category)) continue;
+                pkgs.add(`${category}/${pkg}`);
+              }
+              return pkgs;
+            }
+
+            async function getPrFiles(pullNumber) {
+              return github.paginate(github.rest.pulls.listFiles, {
+                owner,
+                repo,
+                pull_number: pullNumber,
+                per_page: 100,
+              });
+            }
+
+            async function upsertComment(issueNumber, body) {
+              const fullBody = `${COMMENT_MARKER}\n${body}`;
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner,
+                repo,
+                issue_number: issueNumber,
+                per_page: 100,
+              });
+              const existing = comments.find(
+                (c) => c.user?.type === 'Bot' && c.body?.includes(COMMENT_MARKER)
+              );
+              if (existing) {
+                if (existing.body === fullBody) return;
+                await github.rest.issues.updateComment({
+                  owner,
+                  repo,
+                  comment_id: existing.id,
+                  body: fullBody,
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  body: fullBody,
+                });
+              }
+            }
+
+            // 1. 获取当前 PR 改动的软件包
+            const currentFiles = await getPrFiles(currentNumber);
+            const currentPackages = extractPackages(currentFiles);
+
+            if (currentPackages.size === 0) {
+              core.info(`PR #${currentNumber} did not modify any packages.`);
+              return;
+            }
+
+            core.info(`PR #${currentNumber} modified packages: ${[...currentPackages].sort().join(', ')}`);
+
+            // 2. 获取所有其他开启的 PR
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+
+            const otherPrs = openPrs.filter((pr) => pr.number !== currentNumber);
+
+            // pkg -> Set<prNumber>
+            const pkgToOtherPrs = new Map();
+            // otherPrNumber -> Set<pkg>
+            const otherPrToSharedPkgs = new Map();
+            const prMap = new Map(openPrs.map((pr) => [pr.number, pr]));
+
+            for (const pr of otherPrs) {
+              let files;
+              try {
+                files = await getPrFiles(pr.number);
+              } catch (err) {
+                core.warning(`Failed to fetch files for PR #${pr.number}: ${err.message}`);
+                continue;
+              }
+              const pkgs = extractPackages(files);
+              for (const pkg of pkgs) {
+                if (!currentPackages.has(pkg)) continue;
+
+                if (!pkgToOtherPrs.has(pkg)) pkgToOtherPrs.set(pkg, new Set());
+                pkgToOtherPrs.get(pkg).add(pr.number);
+
+                if (!otherPrToSharedPkgs.has(pr.number)) otherPrToSharedPkgs.set(pr.number, new Set());
+                otherPrToSharedPkgs.get(pr.number).add(pkg);
+              }
+            }
+
+            if (pkgToOtherPrs.size === 0) {
+              core.info(`No overlapping open PRs found for PR #${currentNumber}.`);
+              return;
+            }
+
+            // 3. 在当前 PR 下留言（或更新已有留言）
+            const currentLines = [
+              '⚠️ 检测到以下软件包也被其他开启的 PR 修改：',
+              '',
+            ];
+            for (const pkg of [...pkgToOtherPrs.keys()].sort()) {
+              const prList = [...pkgToOtherPrs.get(pkg)]
+                .sort((a, b) => a - b)
+                .map((num) => `#${num}`)
+                .join(', ');
+              currentLines.push(`- \`${pkg}\`: ${prList}`);
+            }
+            await upsertComment(currentNumber, currentLines.join('\n'));
+            core.info(`Posted/updated overlap comment on PR #${currentNumber}.`);
+
+            // 4. 在每个冲突的 PR 下留言（或更新已有留言）
+            for (const [otherNumber, sharedPkgs] of otherPrToSharedPkgs.entries()) {
+              const otherLines = [
+                `⚠️ 检测到开启的 PR #${currentNumber} 也修改了本 PR 涉及的以下软件包：`,
+                '',
+              ];
+              for (const pkg of [...sharedPkgs].sort()) {
+                otherLines.push(`- \`${pkg}\``);
+              }
+              await upsertComment(otherNumber, otherLines.join('\n'));
+              core.info(`Posted/updated overlap comment on PR #${otherNumber}.`);
+            }
