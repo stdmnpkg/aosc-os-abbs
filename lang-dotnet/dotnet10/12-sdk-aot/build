@@ -18,3 +18,5 @@ mv -v "$SRCDIR"/output/packs/runtime.*.Microsoft.DotNet.ILCompiler "$PKGDIR"/usr
 chmod -v -x "$SRCDIR"/output/packs/Microsoft.NETCore.App.Runtime.NativeAOT.*/10.*/runtimes/linux-*/native/*.a
 chmod -v -x "$SRCDIR"/output/packs/Microsoft.NETCore.App.Runtime.NativeAOT.*/10.*/runtimes/linux-*/native/*.o
 mv -v "$SRCDIR"/output/packs/Microsoft.NETCore.App.Runtime.NativeAOT.* "$PKGDIR"/usr/lib/dotnet/packs # 20
+
+ci test
