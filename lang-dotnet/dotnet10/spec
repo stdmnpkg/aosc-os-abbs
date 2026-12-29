@@ -4,3 +4,4 @@ CHKSUMS="SKIP"
 CHKUPDATE="html::url=https://dotnetcli.azureedge.net/dotnet/release-metadata/releases-index.json;pattern=\"latest-sdk\": \"(10\.0\.1.+?)\""
 
 ENVREQ="total_mem_per_core=2"
+conflict in parent spec
