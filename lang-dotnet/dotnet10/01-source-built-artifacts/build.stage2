@@ -41,3 +41,4 @@ abinfo "Saving version info for later use ..."
 ls "$SRCDIR"/output/shared/Microsoft.NETCore.App > "$SRCDIR"/runtime-version.txt
 ls "$SRCDIR"/output/sdk > "$SRCDIR"/sdk-version.txt
 ls "$SRCDIR"/output/shared/Microsoft.AspNetCore.App > "$SRCDIR"/aspnet-version.txt
+ci test, conflict bewteen different subpkg
