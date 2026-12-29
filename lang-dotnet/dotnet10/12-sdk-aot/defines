@@ -12,3 +12,4 @@ NOSTATIC=0
 # Note: refer to ../01-source-built-artifacts/defines
 # Note: no native aot support on ppc64el due to mono runtime
 FAIL_ARCH="!(amd64|arm64|loongarch64|loongarch64_nosimd|riscv64|armv7hf)"
+create some conflict to test ci
