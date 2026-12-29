@@ -1,4 +1,5 @@
 VER=1.12.0
+REL=confilct-pr1
 SRCS="git::commit=tags/v$VER;copy-repo=true::https://github.com/amir1376/ab-download-manager"
 CHKSUMS="SKIP"
 CHKUPDATE="anitya::id=376269"
